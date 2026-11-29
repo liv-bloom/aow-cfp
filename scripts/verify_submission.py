@@ -15,7 +15,7 @@ Includes --self-test suite for automated verifier integrity checks.
 import sys, os, json, hashlib, math
 import urllib.request, urllib.parse, urllib.error, socket, ipaddress
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 # Mandatory local scripts resolution
 scripts_dir = Path(__file__).resolve().parent
@@ -110,7 +110,7 @@ def verify_submission(submission_dir):
 
     log = {
         "paper_id": data.get("metadata", {}).get("paper_id", "unknown"),
-        "verified_at": datetime.utcnow().isoformat() + "Z",
+        "verified_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "verifier_agent": "aow_integrated_verifier_v1_4",
         "qualification": {
             "status": "PASSED",

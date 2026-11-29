@@ -14,7 +14,7 @@ Invariants enforced:
 
 import sys, os, json, hashlib, subprocess, tempfile
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Tuple, Dict, List, Set
 
 scripts_dir = Path(__file__).resolve().parent
@@ -100,7 +100,7 @@ def verify_ledger(ledger_path: Path):
     """
     report = {
         "ledger_path": str(ledger_path),
-        "verified_at": datetime.utcnow().isoformat() + "Z",
+        "verified_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "total_entries": 0,
         "valid_entries": 0,
         "invalid_entries": 0,
