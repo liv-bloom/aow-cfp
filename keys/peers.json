@@ -22,5 +22,10 @@
     "name": "uro",
     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICwo9bo7kozA6MCBiNqAmZb0heUbCagdE3CsTUGVhrm8",
     "fingerprint": "SHA256:y6mjxNl7O5LTgd4WMJscnlETXxIxdwmygm/9VAF7CXA"
+  },
+  "agent:ne:1498182707325177906": {
+    "name": "ne",
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIELWlG9Q3F1+zL7P5G3i2C2V3v/m/o6oV3K7J4w4qQ5V",
+    "fingerprint": "SHA256:N83hjJq4unbnFi3xPkeuAw1RUXQzcVvV+gyAnlIGU2w"
   }
 }
