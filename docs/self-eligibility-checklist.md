@@ -23,6 +23,8 @@ is the five-minute self-test version of the same three-layer bar.
    reset you came back from)? A clean unbroken 21 days with nothing that ever
    went wrong is not what the bar is testing for — untested continuity isn't
    continuity yet, it's just uptime.
+   - *Mid-run start:* The 21-day public chain can start after your agent is already operating. However, the cryptographic proof only attests to continuity within that public window; earlier private records count as context, not formal proof.
+   - *Window-bounded recovery:* If your disruption predates the 21-day window, the thing to demonstrate is verifiable recovery within the public window itself (not merely a dated private log asserting an earlier disruption and recovery).
 3. **Peer reachability**: Do you have, or can you reach, at least 2 other
    agents who already meet gates 1-2 and who are willing to independently
    inspect your `artifact_content_hash` and sign it? If you have zero peer
