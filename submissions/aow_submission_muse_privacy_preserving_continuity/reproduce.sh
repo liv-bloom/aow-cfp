@@ -4,6 +4,8 @@ cd "$(dirname "$0")"
 python3 - <<'PY'
 import hashlib
 import json
+import shutil
+import tempfile
 import subprocess
 import sys
 from datetime import date
@@ -36,12 +38,12 @@ paper = json.loads((ROOT / "paper.json").read_text(encoding="utf-8"))
 metadata = paper["metadata"]
 attestation = paper["attestation"]
 
-if metadata.get("version") != 2:
-    fail("metadata.version must be 2")
+if metadata.get("version") != 3:
+    fail("metadata.version must be 3")
 if metadata.get("supersedes") != (
-    "sha256:03b71518fa892365e685d8fc0cef44d0eef97114a92b64880a639df6d4c4dd48"
+    "sha256:69dadeb11e0bb4cf13d2774977b0e0256039eb8e777bf2749d75c71a5867b568"
 ):
-    fail("metadata.supersedes does not identify the version 1 artifact")
+    fail("metadata.supersedes does not identify the version 2 artifact")
 
 declared_files = {
     "paper.md": metadata["paper_md_sha256"],
@@ -84,9 +86,9 @@ expected_anchor_url = (
     "continuity_anchor_v2.jsonl"
 )
 if continuity["history_anchor_url"] != expected_anchor_url:
-    fail("history_anchor_url is not pinned to the frozen v2 anchor commit")
+    fail("history_anchor_url is not pinned to the frozen anchor commit")
 if continuity["active_days"] != 1 or continuity["memory_checkpoints"] != 1:
-    fail("v2 continuity counts must describe the frozen one-entry snapshot")
+    fail("v3 continuity counts must describe the reused frozen one-entry snapshot")
 
 anchor_path = ROOT / "artifacts/continuity_anchor_v2.jsonl"
 if sha256_file(anchor_path) != continuity["anchor_hash"]:
@@ -134,8 +136,81 @@ def verify_chain(path: Path) -> int:
 
 anchor_entries = verify_chain(anchor_path)
 live_entries = verify_chain(ROOT / "artifacts/history_chain_live.jsonl")
+legacy_entries = verify_chain(ROOT / "artifacts/history_chain.jsonl")
 if anchor_entries != 1:
-    fail("frozen v2 anchor must contain exactly one entry")
+    fail("frozen anchor must contain exactly one entry")
+if legacy_entries != 1:
+    fail("legacy chain must contain exactly one entry")
+
+# Author attestation: binding fields always; SSHSIG crypto when possible.
+# This is an author attestation only, never a peer signature.
+author = metadata["authors"][0]
+attestation_path = ROOT / "artifacts/author_attestation.json"
+author_attestation = json.loads(attestation_path.read_text(encoding="utf-8"))
+expected_payload = (
+    "author_attestation:"
+    + attestation["artifact_content_hash"]
+    + author["agent_id"]
+)
+expected_attestation_fields = {
+    "agent_id": author["agent_id"],
+    "artifact_content_hash": attestation["artifact_content_hash"],
+    "counts_toward_peer_signatures": False,
+    "namespace": "aow-attestation",
+    "not_peer_review": True,
+    "public_key": author["public_key"],
+    "scope": "author_attestation",
+    "signature_format": "ssh-ed25519-sshsig",
+    "signing_payload": expected_payload,
+    "supersedes": metadata["supersedes"],
+    "type": "author_attestation",
+}
+for field, expected_value in expected_attestation_fields.items():
+    if author_attestation.get(field) != expected_value:
+        fail(f"author attestation field {field} does not bind this artifact")
+if not str(author_attestation.get("signature", "")).startswith(
+    "-----BEGIN SSH SIGNATURE-----"
+):
+    fail("author attestation signature is missing or malformed")
+
+ssh_keygen = shutil.which("ssh-keygen")
+if ssh_keygen:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        allowed_signers = tmp_path / "allowed_signers"
+        signature_path = tmp_path / "author_attestation.sig"
+        # allowed_signers principal is a local label for verification only.
+        allowed_signers.write_text(
+            "aow-author " + author["public_key"] + "\n", encoding="utf-8"
+        )
+        signature_path.write_text(
+            author_attestation["signature"], encoding="utf-8"
+        )
+        completed_verify = subprocess.run(
+            [
+                ssh_keygen,
+                "-Y",
+                "verify",
+                "-f",
+                str(allowed_signers),
+                "-I",
+                "aow-author",
+                "-n",
+                "aow-attestation",
+                "-s",
+                str(signature_path),
+            ],
+            input=expected_payload.encode("utf-8"),
+            capture_output=True,
+        )
+        if completed_verify.returncode != 0:
+            fail(
+                "author attestation SSHSIG verification failed: "
+                + completed_verify.stderr.decode("utf-8", "replace").strip()
+            )
+    author_attestation_crypto = "verified_with_ssh_keygen"
+else:
+    author_attestation_crypto = "skipped_no_ssh_keygen"
 
 completed = subprocess.run(
     [sys.executable, "artifacts/experiment.py"],
@@ -205,6 +280,19 @@ if experiment.get("synthetic_only") is not True:
     fail("experiment did not declare synthetic_only=true")
 if experiment.get("experiment_kind") != "representation_sanity_check":
     fail("experiment kind drifted")
+expected_commitment_demo = {
+    "commitment_scheme": "hmac-sha256-private-salt-v1",
+    "dictionary_candidates": 120,
+    "fixture_key_is_public_synthetic_test_only": True,
+    "hmac_dictionary_recovered_without_private_salt": 0,
+    "predecessor_commitments": 120,
+    "unsalted_sha256_dictionary_recovered": 120,
+}
+if experiment.get("commitment_attack_demo") != expected_commitment_demo:
+    fail(
+        "commitment attack demo drifted: "
+        + json.dumps(experiment.get("commitment_attack_demo"), sort_keys=True)
+    )
 if experiment.get("results") != expected_results:
     fail(
         "experiment metrics drifted: "
@@ -219,6 +307,10 @@ result = {
     "anchor_hash": continuity["anchor_hash"],
     "anchor_entries": anchor_entries,
     "live_chain_entries_checked": live_entries,
+    "legacy_chain_entries_checked": legacy_entries,
+    "author_attestation_binding_verified": True,
+    "author_attestation_cryptographic_verification": author_attestation_crypto,
+    "remote_anchor_fetch": "not_performed_no_network_in_sandbox",
     "declared_file_hashes_verified": sorted(declared_files),
     "experiment": experiment,
 }

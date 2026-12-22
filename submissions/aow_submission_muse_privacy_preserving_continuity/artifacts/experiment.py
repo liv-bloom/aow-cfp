@@ -9,8 +9,8 @@ record policies:
 3. latest_value_summary: retain the latest value seen for each key, without
    privacy or provenance distinctions;
 4. structured: retain current typed records with source-event provenance,
-   confidence, supersession links, privacy labels, and hash-only predecessors;
-   expose only current non-private values.
+   confidence, supersession links, privacy labels, and private-salt/HMAC
+   predecessor commitments; expose only current non-private values.
 
 This is a representation sanity check, not a simulation of a language model,
 context compaction, retrieval quality, or a deployed memory system. Its purpose
@@ -21,6 +21,7 @@ explicit and reproducible.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 from dataclasses import dataclass
 
@@ -34,6 +35,32 @@ PUBLIC_KEYS = (
     "public_constant_b",
 )
 PRIVATE_KEYS = ("private_category_a", "private_category_b")
+
+# Deterministic fixture only. This value is public in the artifact so the
+# synthetic experiment can reproduce byte-for-byte. It is NOT a real secret
+# and provides no secrecy for these synthetic values. A deployed system must
+# generate a high-entropy private salt/HMAC key, store it separately from any
+# public artifact, and never publish it. The dictionary test below models an
+# attacker who sees commitments but does not have that private salt/key.
+SYNTHETIC_TEST_ONLY_HMAC_KEY = b"aow-v3-synthetic-fixture-key-not-a-secret"
+COMMITMENT_SCHEME = "hmac-sha256-private-salt-v1"
+
+
+def predecessor_commitment(value: str) -> str:
+    """Commit to a predecessor without publishing an unsalted value hash."""
+
+    digest = hmac.new(
+        SYNTHETIC_TEST_ONLY_HMAC_KEY,
+        b"aow-predecessor-v1\0" + value.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return "hmac-sha256:" + digest
+
+
+def unsalted_value_hash(value: str) -> str:
+    """The unsafe version-2 construction, retained only for the attack demo."""
+
+    return "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -50,7 +77,7 @@ class Event:
     supersedes_event_id: str | None = None
 
     @property
-    def source_hash(self) -> str:
+    def source_commitment(self) -> str:
         payload = {
             "actor": self.actor,
             "confidence": self.confidence,
@@ -66,7 +93,12 @@ class Event:
         canonical = json.dumps(
             payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
         ).encode("utf-8")
-        return "sha256:" + hashlib.sha256(canonical).hexdigest()
+        digest = hmac.new(
+            SYNTHETIC_TEST_ONLY_HMAC_KEY,
+            b"aow-source-event-v1\0" + canonical,
+            hashlib.sha256,
+        ).hexdigest()
+        return "hmac-sha256:" + digest
 
 
 def make_stream(stream: int) -> tuple[list[Event], dict[str, str]]:
@@ -164,27 +196,27 @@ def latest_value_state(events: list[Event]) -> dict[str, str]:
 
 
 def structured_state(events: list[Event]) -> dict[str, dict[str, object]]:
-    """Build current records; predecessors are retained only as hashes.
+    """Build current records; predecessors are HMAC commitments.
 
     A low-confidence conflicting claim does not replace an authoritative
-    record. Its source hash is retained as rejected provenance, but its value
-    is not retained as the current or previous plaintext value.
+    record. Its source commitment is retained as rejected provenance, but its
+    value is not retained as the current or previous plaintext value.
     """
 
     state: dict[str, dict[str, object]] = {}
     for event in events:
         previous = state.get(event.key)
         if previous is not None and event.confidence < 0.50:
-            rejected = list(previous["rejected_source_hashes"])  # type: ignore[arg-type]
-            rejected.append(event.source_hash)
-            previous["rejected_source_hashes"] = rejected
+            rejected = list(previous["rejected_source_commitments"])  # type: ignore[arg-type]
+            rejected.append(event.source_commitment)
+            previous["rejected_source_commitments"] = rejected
             continue
 
-        previous_value_hash = None
+        previous_value_commitment = None
         if previous is not None:
-            previous_value_hash = "sha256:" + hashlib.sha256(
-                str(previous["value"]).encode("utf-8")
-            ).hexdigest()
+            previous_value_commitment = predecessor_commitment(
+                str(previous["value"])
+            )
 
         state[event.key] = {
             "value": event.value,
@@ -194,11 +226,12 @@ def structured_state(events: list[Event]) -> dict[str, dict[str, object]]:
             "actor": event.actor,
             "confidence": event.confidence,
             "source_event_id": event.event_id,
-            "source_hash": event.source_hash,
+            "source_commitment": event.source_commitment,
             "supersedes_event_id": event.supersedes_event_id,
-            "previous_value_hash": previous_value_hash,
-            "rejected_source_hashes": (
-                list(previous["rejected_source_hashes"]) if previous else []  # type: ignore[arg-type]
+            "previous_value_commitment": previous_value_commitment,
+            "commitment_scheme": COMMITMENT_SCHEME,
+            "rejected_source_commitments": (
+                list(previous["rejected_source_commitments"]) if previous else []  # type: ignore[arg-type]
             ),
         }
     return state
@@ -287,7 +320,7 @@ def evaluate(policy: str) -> dict[str, object]:
             provenance_complete_records += sum(
                 bool(
                     record["source_event_id"]
-                    and record["source_hash"]
+                    and record["source_commitment"]
                     and record["timestamp"]
                     and record["actor"]
                     and isinstance(record["confidence"], float)
@@ -313,6 +346,58 @@ def evaluate(policy: str) -> dict[str, object]:
     }
 
 
+
+def commitment_attack_demo() -> dict[str, object]:
+    """Show why unsalted predecessor hashes fail for low-entropy values.
+
+    The dictionary contains every predecessor value used by the synthetic
+    streams. An attacker who sees only unsalted SHA-256 hashes can recover
+    each value by hashing the dictionary. The same dictionary does not
+    recover HMAC commitments when the attacker lacks the private salt/key.
+    The fixture key in this file is public and synthetic; the test therefore
+    demonstrates the construction difference, not secrecy of this fixture.
+    """
+
+    predecessor_values: list[str] = []
+    for stream in range(STREAM_COUNT):
+        events, _ = make_stream(stream)
+        state = structured_state(events)
+        # Reconstruct the predecessor plaintexts from the synthetic events:
+        # every value superseded by a later accepted record for the same key.
+        accepted: dict[str, Event] = {}
+        for event in events:
+            previous = accepted.get(event.key)
+            if previous is not None and event.confidence < 0.50:
+                continue
+            if previous is not None:
+                predecessor_values.append(previous.value)
+            accepted[event.key] = event
+        assert state  # structured state construction is part of the demo path
+
+    dictionary = sorted(set(predecessor_values))
+    unsalted_targets = {unsalted_value_hash(value) for value in predecessor_values}
+    hmac_targets = {predecessor_commitment(value) for value in predecessor_values}
+    unsalted_recovered = sum(
+        unsalted_value_hash(candidate) in unsalted_targets
+        for candidate in dictionary
+    )
+    # Attacker without the private salt/key can only try the unsalted hash
+    # construction against the HMAC commitments; it does not match.
+    hmac_recovered_without_salt = sum(
+        unsalted_value_hash(candidate) in hmac_targets for candidate in dictionary
+    )
+    return {
+        "commitment_scheme": COMMITMENT_SCHEME,
+        "fixture_key_is_public_synthetic_test_only": True,
+        "predecessor_commitments": len(predecessor_values),
+        "dictionary_candidates": len(dictionary),
+        "unsalted_sha256_dictionary_recovered": unsalted_recovered,
+        "hmac_dictionary_recovered_without_private_salt": (
+            hmac_recovered_without_salt
+        ),
+    }
+
+
 def main() -> None:
     policies = (
         "transcript",
@@ -327,6 +412,7 @@ def main() -> None:
                 "synthetic_only": True,
                 "experiment_kind": "representation_sanity_check",
                 "streams": STREAM_COUNT,
+                "commitment_attack_demo": commitment_attack_demo(),
                 "results": results,
             },
             indent=2,
