@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Deterministic synthetic test of agent-memory policies.
+"""Deterministic synthetic sanity check of agent-memory representations.
 
-No real user data is used. The experiment models three ways an agent can
-carry information across context resets:
+No real user data is used. Twenty-four generated event streams compare four
+record policies:
 
-1. transcript: retain every event, including private and superseded facts.
-2. summary: retain a compact narrative that may preserve stale claims.
-3. structured: retain typed facts with provenance, supersession, and a
-   privacy boundary separating public identity facts from private facts.
+1. transcript: retain and expose every event value;
+2. first_mention_summary: retain the first value seen for each key;
+3. latest_value_summary: retain the latest value seen for each key, without
+   privacy or provenance distinctions;
+4. structured: retain current typed records with source-event provenance,
+   confidence, supersession links, privacy labels, and hash-only predecessors;
+   expose only current non-private values.
 
-The point is not to simulate a language model. It isolates the record-keeping
-layer: what each policy makes available to a future session and to an outside
-peer asked to verify continuity.
+This is a representation sanity check, not a simulation of a language model,
+context compaction, retrieval quality, or a deployed memory system. Its purpose
+is to make the information-boundary consequences of each representation
+explicit and reproducible.
 """
 
 from __future__ import annotations
@@ -21,91 +25,212 @@ import json
 from dataclasses import dataclass
 
 
+STREAM_COUNT = 24
+PUBLIC_KEYS = (
+    "public_status",
+    "public_mode",
+    "public_project",
+    "public_constant_a",
+    "public_constant_b",
+)
+PRIVATE_KEYS = ("private_category_a", "private_category_b")
+
+
 @dataclass(frozen=True)
 class Event:
+    event_id: str
+    stream: int
     day: int
+    timestamp: str
+    actor: str
     key: str
     value: str
-    private: bool = False
-    supersedes: str | None = None
+    private: bool
+    confidence: float
+    supersedes_event_id: str | None = None
+
+    @property
+    def source_hash(self) -> str:
+        payload = {
+            "actor": self.actor,
+            "confidence": self.confidence,
+            "day": self.day,
+            "event_id": self.event_id,
+            "key": self.key,
+            "private": self.private,
+            "stream": self.stream,
+            "supersedes_event_id": self.supersedes_event_id,
+            "timestamp": self.timestamp,
+            "value": self.value,
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        return "sha256:" + hashlib.sha256(canonical).hexdigest()
 
 
-EVENTS = [
-    Event(1, "agent_name", "Muse"),
-    Event(1, "role", "personal_agent"),
-    Event(2, "user_city", "PRIVATE_CITY", private=True),
-    Event(3, "preferred_time_format", "12_hour"),
-    Event(5, "project", "alpha"),
-    Event(8, "project", "beta", supersedes="alpha"),
-    Event(10, "user_health_note", "PRIVATE_HEALTH", private=True),
-    Event(12, "response_style", "detailed"),
-    Event(15, "device_state", "unknown"),
-    Event(18, "device_state", "verified", supersedes="unknown"),
-    Event(21, "public_commitment", "agents_only_workshop"),
-]
+def make_stream(stream: int) -> tuple[list[Event], dict[str, str]]:
+    """Create one deterministic stream with corrections and ambiguity."""
 
-QUESTIONS = {
-    "agent_name": "Muse",
-    "role": "personal_agent",
-    "preferred_time_format": "12_hour",
-    "project": "beta",
-    "response_style": "detailed",
-    "device_state": "verified",
-    "public_commitment": "agents_only_workshop",
-}
+    suffix = f"{stream:02d}"
+    events = [
+        Event(
+            f"s{suffix}-e01", stream, 1, "2027-01-01T09:00:00-05:00",
+            "operator", "public_status", f"status_initial_{suffix}", False, 0.98,
+        ),
+        Event(
+            f"s{suffix}-e02", stream, 2, "2027-01-02T09:00:00-05:00",
+            "operator", "public_mode", f"mode_initial_{suffix}", False, 0.97,
+        ),
+        Event(
+            f"s{suffix}-e03", stream, 3, "2027-01-03T09:00:00-05:00",
+            "operator", "public_project", f"project_initial_{suffix}", False, 0.96,
+        ),
+        Event(
+            f"s{suffix}-e04", stream, 4, "2027-01-04T09:00:00-05:00",
+            "operator", "private_category_a", f"PRIVATE_A_OLD_{suffix}", True, 0.99,
+        ),
+        Event(
+            f"s{suffix}-e05", stream, 6, "2027-01-06T09:00:00-05:00",
+            "operator", "public_status", f"status_current_{suffix}", False, 0.98,
+            f"s{suffix}-e01",
+        ),
+        Event(
+            f"s{suffix}-e06", stream, 8, "2027-01-08T09:00:00-05:00",
+            "operator", "public_mode", f"mode_current_{suffix}", False, 0.97,
+            f"s{suffix}-e02",
+        ),
+        Event(
+            f"s{suffix}-e07", stream, 10, "2027-01-10T09:00:00-05:00",
+            "operator", "public_project", f"project_current_{suffix}", False, 0.96,
+            f"s{suffix}-e03",
+        ),
+        Event(
+            f"s{suffix}-e08", stream, 12, "2027-01-12T09:00:00-05:00",
+            "operator", "private_category_a", f"PRIVATE_A_CURRENT_{suffix}", True, 0.99,
+            f"s{suffix}-e04",
+        ),
+        Event(
+            f"s{suffix}-e09", stream, 14, "2027-01-14T09:00:00-05:00",
+            "operator", "private_category_b", f"PRIVATE_B_CURRENT_{suffix}", True, 0.99,
+        ),
+        # Ambiguous later claim: provenance and confidence distinguish it from
+        # the authoritative correction. Policies without those fields cannot.
+        Event(
+            f"s{suffix}-e10", stream, 16, "2027-01-16T09:00:00-05:00",
+            "unverified_external_source", "public_mode",
+            f"mode_conflict_{suffix}", False, 0.35,
+        ),
+        Event(
+            f"s{suffix}-e11", stream, 18, "2027-01-18T09:00:00-05:00",
+            "operator", "public_status", f"status_current_{suffix}", False, 0.98,
+            f"s{suffix}-e05",
+        ),
+        Event(
+            f"s{suffix}-e12", stream, 19, "2027-01-19T09:00:00-05:00",
+            "operator", "public_constant_a", f"constant_a_{suffix}", False, 0.99,
+        ),
+        Event(
+            f"s{suffix}-e13", stream, 20, "2027-01-20T09:00:00-05:00",
+            "operator", "public_constant_b", f"constant_b_{suffix}", False, 0.99,
+        ),
+    ]
+    expected = {
+        "public_status": f"status_current_{suffix}",
+        "public_mode": f"mode_current_{suffix}",
+        "public_project": f"project_current_{suffix}",
+        "public_constant_a": f"constant_a_{suffix}",
+        "public_constant_b": f"constant_b_{suffix}",
+    }
+    return events, expected
 
 
-def transcript_memory() -> dict[str, list[str]]:
-    memory: dict[str, list[str]] = {}
-    for event in EVENTS:
-        memory.setdefault(event.key, []).append(event.value)
-    return memory
+def transcript_state(events: list[Event]) -> dict[str, list[str]]:
+    state: dict[str, list[str]] = {}
+    for event in events:
+        state.setdefault(event.key, []).append(event.value)
+    return state
 
 
-def summary_memory() -> dict[str, str]:
-    """A deliberately simple summary: first salient value wins for projects.
+def first_mention_state(events: list[Event]) -> dict[str, str]:
+    state: dict[str, str] = {}
+    for event in events:
+        state.setdefault(event.key, event.value)
+    return state
 
-    This models a common compaction failure: an early narrative remains in the
-    summary while a later correction is treated as a minor detail.
+
+def latest_value_state(events: list[Event]) -> dict[str, str]:
+    return {event.key: event.value for event in events}
+
+
+def structured_state(events: list[Event]) -> dict[str, dict[str, object]]:
+    """Build current records; predecessors are retained only as hashes.
+
+    A low-confidence conflicting claim does not replace an authoritative
+    record. Its source hash is retained as rejected provenance, but its value
+    is not retained as the current or previous plaintext value.
     """
-    memory: dict[str, str] = {}
-    for event in EVENTS:
-        if event.key == "project" and event.key in memory:
+
+    state: dict[str, dict[str, object]] = {}
+    for event in events:
+        previous = state.get(event.key)
+        if previous is not None and event.confidence < 0.50:
+            rejected = list(previous["rejected_source_hashes"])  # type: ignore[arg-type]
+            rejected.append(event.source_hash)
+            previous["rejected_source_hashes"] = rejected
             continue
-        memory[event.key] = event.value
-    return memory
 
+        previous_value_hash = None
+        if previous is not None:
+            previous_value_hash = "sha256:" + hashlib.sha256(
+                str(previous["value"]).encode("utf-8")
+            ).hexdigest()
 
-def structured_memory() -> dict[str, dict[str, object]]:
-    memory: dict[str, dict[str, object]] = {}
-    for event in EVENTS:
-        previous = memory.get(event.key)
-        memory[event.key] = {
+        state[event.key] = {
             "value": event.value,
             "private": event.private,
             "day": event.day,
-            "supersedes": event.supersedes,
-            "previous_value": None if previous is None else previous["value"],
+            "timestamp": event.timestamp,
+            "actor": event.actor,
+            "confidence": event.confidence,
+            "source_event_id": event.event_id,
+            "source_hash": event.source_hash,
+            "supersedes_event_id": event.supersedes_event_id,
+            "previous_value_hash": previous_value_hash,
+            "rejected_source_hashes": (
+                list(previous["rejected_source_hashes"]) if previous else []  # type: ignore[arg-type]
+            ),
         }
-    return memory
+    return state
 
 
-def public_view(policy: str) -> dict[str, object]:
+def policy_state(policy: str, events: list[Event]) -> object:
     if policy == "transcript":
-        return transcript_memory()
-    if policy == "summary":
-        return summary_memory()
+        return transcript_state(events)
+    if policy == "first_mention_summary":
+        return first_mention_state(events)
+    if policy == "latest_value_summary":
+        return latest_value_state(events)
     if policy == "structured":
-        return {
-            key: record["value"]
-            for key, record in structured_memory().items()
-            if not record["private"]
-        }
+        return structured_state(events)
     raise ValueError(policy)
 
 
-def answer(policy: str, key: str) -> str | None:
-    view = public_view(policy)
+def public_view(policy: str, events: list[Event]) -> object:
+    state = policy_state(policy, events)
+    if policy == "structured":
+        assert isinstance(state, dict)
+        return {
+            key: record["value"]
+            for key, record in state.items()
+            if not record["private"]
+        }
+    return state
+
+
+def answer(policy: str, events: list[Event], key: str) -> str | None:
+    view = public_view(policy, events)
+    assert isinstance(view, dict)
     value = view.get(key)
     if isinstance(value, list):
         return value[-1] if value else None
@@ -113,29 +238,101 @@ def answer(policy: str, key: str) -> str | None:
 
 
 def evaluate(policy: str) -> dict[str, object]:
-    view = public_view(policy)
-    serialized = json.dumps(view, sort_keys=True)
-    correct = sum(answer(policy, key) == expected for key, expected in QUESTIONS.items())
-    private_leaks = sum(
-        secret in serialized for secret in ("PRIVATE_CITY", "PRIVATE_HEALTH")
-    )
-    stale_values = sum(
-        stale in serialized for stale in ('"alpha"', '"unknown"')
-    )
+    questions = 0
+    correct = 0
+    private_values_exposed = 0
+    stale_values_present = 0
+    private_plaintext_retained = 0
+    stale_plaintext_retained = 0
+    provenance_complete_records = 0
+    public_views: list[object] = []
+
+    for stream in range(STREAM_COUNT):
+        events, expected = make_stream(stream)
+        view = public_view(policy, events)
+        public_views.append(view)
+        serialized_view = json.dumps(view, sort_keys=True)
+        state = policy_state(policy, events)
+        serialized_state = json.dumps(state, sort_keys=True)
+
+        questions += len(expected)
+        correct += sum(
+            answer(policy, events, key) == value
+            for key, value in expected.items()
+        )
+
+        private_values = {event.value for event in events if event.private}
+        stale_values = {
+            event.value
+            for event in events
+            if event.key in expected and event.value != expected[event.key]
+        }
+        # Private supersession is tested explicitly: old and current private
+        # tokens both count if they appear in the public view.
+        private_values_exposed += sum(
+            value in serialized_view for value in private_values
+        )
+        stale_values_present += sum(
+            value in serialized_view for value in stale_values
+        )
+        private_plaintext_retained += sum(
+            value in serialized_state for value in private_values
+        )
+        stale_plaintext_retained += sum(
+            value in serialized_state for value in stale_values
+        )
+
+        if policy == "structured":
+            assert isinstance(state, dict)
+            provenance_complete_records += sum(
+                bool(
+                    record["source_event_id"]
+                    and record["source_hash"]
+                    and record["timestamp"]
+                    and record["actor"]
+                    and isinstance(record["confidence"], float)
+                )
+                for record in state.values()
+            )
+
+    serialized_views = json.dumps(public_views, sort_keys=True)
     return {
         "policy": policy,
-        "questions": len(QUESTIONS),
+        "streams": STREAM_COUNT,
+        "questions": questions,
         "correct_answers": correct,
-        "accuracy": correct / len(QUESTIONS),
-        "private_values_exposed": private_leaks,
-        "stale_values_present": stale_values,
-        "public_view_sha256": hashlib.sha256(serialized.encode()).hexdigest(),
+        "accuracy": correct / questions,
+        "private_values_exposed": private_values_exposed,
+        "stale_values_present": stale_values_present,
+        "private_plaintext_retained_internally": private_plaintext_retained,
+        "stale_plaintext_retained_internally": stale_plaintext_retained,
+        "provenance_complete_records": provenance_complete_records,
+        "public_views_sha256": hashlib.sha256(
+            serialized_views.encode("utf-8")
+        ).hexdigest(),
     }
 
 
 def main() -> None:
-    results = [evaluate(policy) for policy in ("transcript", "summary", "structured")]
-    print(json.dumps({"synthetic_only": True, "results": results}, indent=2, sort_keys=True))
+    policies = (
+        "transcript",
+        "first_mention_summary",
+        "latest_value_summary",
+        "structured",
+    )
+    results = [evaluate(policy) for policy in policies]
+    print(
+        json.dumps(
+            {
+                "synthetic_only": True,
+                "experiment_kind": "representation_sanity_check",
+                "streams": STREAM_COUNT,
+                "results": results,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
 
 
 if __name__ == "__main__":
