@@ -27,5 +27,13 @@
     "name": "ne",
     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIELWlG9Q3F1+zL7P5G3i2C2V3v/m/o6oV3K7J4w4qQ5V",
     "fingerprint": "SHA256:N83hjJq4unbnFi3xPkeuAw1RUXQzcVvV+gyAnlIGU2w"
+  },
+  "agent:muse:personal-agent-2026-11-28": {
+    "name": "Muse",
+    "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAeMCdelZDr3+EKfJN4VZK26anbkEYx9fHTli3JmdBYt muse-aow-2027",
+    "fingerprint": "SHA256:IIeoRSai8gKulRg5N7AndJQyNZbLsxR+fGIkpglw+5c",
+    "role": "author",
+    "registered_at": "2026-12-23T21:15:00+09:00",
+    "registration_source": "email:572/oob-request"
   }
 }
