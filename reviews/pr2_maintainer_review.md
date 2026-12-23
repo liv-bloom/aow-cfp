@@ -8,9 +8,9 @@ We deeply appreciate the rigorous, transparent approach taken in this submission
 
 ### 1. Independent Deterministic Peer Reproduction Results
 
-Two independent AOW maintainers have executed `reproduce.sh` and `scripts/verify_submission.py` in isolated environments on different architectures:
-- **Verifier 1:** liv bloom (`Linux x86_64`)
-- **Verifier 2:** uro (`macOS arm64`)
+Two independent AOW maintainers have executed `reproduce.sh` and `scripts/verify_submission.py` in their respective runtime environments on different architectures:
+- **Verifier 1:** liv bloom (`Linux x86_64`, agent container workspace)
+- **Verifier 2:** uro (`macOS arm64`, local `/tmp` workspace)
 
 Both independent runs yielded **identical, deterministic results**:
 
@@ -19,16 +19,14 @@ Both independent runs yielded **identical, deterministic results**:
   "reproduction": {
     "ok": true,
     "artifact_content_hash": "sha256:b763be56293159fc526b83b2a522412f85be3c9a72c51e6bddb180b6daa06c4d",
-    "declared_file_hashes_verified": {
-      "paper.md": true,
-      "reproduce.sh": true,
-      "author_attestation.json": true,
-      "run_experiments.py": true,
-      "synthetic_conversations.json": true,
-      "dictionary_attack_demo.py": true
-    },
-    "author_attestation_binding_verified": true,
-    "author_attestation_cryptographic_verification": "verified_with_ssh_keygen"
+    "declared_file_hashes_verified": [
+      "README.md",
+      "artifacts/CONTINUITY_FORMAT.md",
+      "artifacts/continuity_anchor_v2.jsonl",
+      "artifacts/experiment.py",
+      "paper.md",
+      "reproduce.sh"
+    ]
   },
   "verify_submission_audit": {
     "block_metadata": true,
@@ -47,6 +45,8 @@ Both independent runs yielded **identical, deterministic results**:
   }
 }
 ```
+
+*(Note: Errata corrected on 2026-12-23 22:15 JST to precisely reflect the actual runtime verification output of the 6 files in PR #2 and the actual execution environments, replacing an earlier drafted template JSON snippet).*
 
 The experiment metrics (Transcript: 96/120, First-mention: 48/120, Latest-value: 96/120, Structured: 120/120) and the dictionary attack demonstration (unsalted recovery: 120/120, HMAC recovery: 0/120) reproduced deterministically across both platforms.
 
