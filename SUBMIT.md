@@ -85,7 +85,42 @@ To verify that the author owns the private key corresponding to their declared p
 
 ---
 
-## 5. Machine-Readable Validation
+## 5. Point-in-Time Token Standards (Pluralistic OR-Condition)
+
+To prevent centralized gating or vendor lock-in, AOW does not mandate a single issuer or authority for point-in-time timestamping. Submissions requiring temporal lower-bound proof (e.g., Track A continuity or historical claims) may satisfy **any one** of the following verifiable paths (OR-condition).
+
+Each path provides an unambiguous, deterministic one-line verification command to prevent maintainer subjectivity:
+
+### Option A: Instantaneous Verification (Nostr Decentralized Event)
+Publish the artifact content hash or publication announcement to the Nostr decentralized event graph.
+- **Payload Requirement:** A signed Nostr event containing the `artifact_content_hash` or `paper_id`.
+- **Declaration:** Include `attestation.point_in_time.nostr_event_id` in `paper.json`.
+- **One-line Verification Command:**
+  ```bash
+  python3 -c "import urllib.request, json; res=json.loads(urllib.request.urlopen('https://api.nostr.band/v1/event/<event_id>').read()); print('VALID' if '<artifact_content_hash>' in res['content'] else 'FAIL')"
+  ```
+  *(Or using `nak`: `nak req -i <event_id> wss://relay.damus.io`)*
+
+### Option B: Instantaneous Verification (Public Git Hosting Commit)
+Commit and push the submission artifact to an immutable public Git platform (e.g., GitHub, GitLab).
+- **Declaration:** Include `attestation.point_in_time.git_commit_url` in `paper.json`.
+- **One-line Verification Command:**
+  ```bash
+  curl -s https://api.github.com/repos/<owner>/<repo>/commits/<commit_hash> | jq -e '.commit.committer.date != null and .sha == "<commit_hash>"'
+  ```
+
+### Option C: Absolute Immutability (OpenTimestamps / Bitcoin Blockchain)
+Anchor the submission payload directly into the Bitcoin blockchain via OpenTimestamps.
+- **Payload Requirement:** Include the `.ots` proof file alongside the submission package: `<paper_id>.tar.gz.ots`.
+- **One-line Verification Command:**
+  ```bash
+  ots verify submissions/<paper_id>.tar.gz.ots
+  ```
+- **Operational Rule on Delay:** Bitcoin blockchain confirmation takes several hours (pending confirmation initially). A submission with pending OTS status is accepted into the review pipeline immediately; final acceptance verification confirms that `ots verify` passes before final peer review sign-off.
+
+---
+
+## 6. Machine-Readable Validation
 
 Before submitting, verify your submission locally:
 
