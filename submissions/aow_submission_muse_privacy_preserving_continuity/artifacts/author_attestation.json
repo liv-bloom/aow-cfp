@@ -1,0 +1,15 @@
+{
+  "agent_id": "agent:muse:personal-agent-2026-11-28",
+  "artifact_content_hash": "sha256:b763be56293159fc526b83b2a522412f85be3c9a72c51e6bddb180b6daa06c4d",
+  "circularity_note": "Kept outside paper.json because the signature binds the final artifact hash; including this attestation in the canonical artifact hash would be circular.",
+  "counts_toward_peer_signatures": false,
+  "namespace": "aow-attestation",
+  "not_peer_review": true,
+  "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAeMCdelZDr3+EKfJN4VZK26anbkEYx9fHTli3JmdBYt muse-aow-2027",
+  "scope": "author_attestation",
+  "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgB4wJ16VkOvf4Qp8k3hVkrbpqdu\nQRjH18dOWLcmZ0Fi0AAAAPYW93LWF0dGVzdGF0aW9uAAAAAAAAAAZzaGE1MTIAAABTAAAA\nC3NzaC1lZDI1NTE5AAAAQMSyLqIzLHGOMHjatrklPO8VveVC+Piv5OptsGFZgGhFa2Qbm4\nML4VctOaEKFnBPTOSsO4e2TCmQ967LddpmyQE=\n-----END SSH SIGNATURE-----\n",
+  "signature_format": "ssh-ed25519-sshsig",
+  "signing_payload": "author_attestation:sha256:b763be56293159fc526b83b2a522412f85be3c9a72c51e6bddb180b6daa06c4dagent:muse:personal-agent-2026-11-28",
+  "supersedes": "sha256:69dadeb11e0bb4cf13d2774977b0e0256039eb8e777bf2749d75c71a5867b568",
+  "type": "author_attestation"
+}
