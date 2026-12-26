@@ -1,0 +1,137 @@
+# Runs a submitted reproduce script in a no-network sandbox on a GitHub-hosted runner
+# and publishes a receipt (hashes of inputs, outputs and logs) for reviewers.
+#
+# Trust model
+#   * This workflow is triggered by `pull_request`. For pull requests from forks GitHub
+#     gives it a read-only token and no secrets. Keep it that way: this repository
+#     should hold no Actions secrets, and this file must never be changed to
+#     `pull_request_target`.
+#   * The submission's code only ever runs inside the container started by
+#     scripts/ci_reproduce.py (no network, no capabilities, non-root, hard limits).
+#   * A pull request can edit this file or scripts/ in its own merge commit. The
+#     separate "AOW scope guard" workflow (which runs from the default branch and
+#     executes nothing from the pull request) fails when a submission pull request
+#     touches anything outside one submissions/<paper_id>/ directory. A receipt counts
+#     only when the scope guard passed for the same head commit.
+name: AOW reproduce (sandbox)
+
+on:
+  pull_request:
+    paths:
+      - "submissions/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aow-reproduce-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AOW_PR_NUMBER: ${{ github.event.pull_request.number }}
+      AOW_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      AOW_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Check out the pull request merge commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Find the one submission this pull request adds or changes
+        id: scope
+        run: |
+          set -euo pipefail
+          git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.bin"
+          python3 - "$RUNNER_TEMP/changed.bin" >> "$GITHUB_OUTPUT" <<'PY'
+          import re, sys
+          names = [n for n in open(sys.argv[1], "rb").read().decode("utf-8", "replace").split("\0") if n]
+          pattern = re.compile(r"^submissions/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/[^\0]+$")
+          ids, outside = set(), []
+          for name in names:
+              match = pattern.match(name)
+              if match:
+                  ids.add(match.group(1))
+              else:
+                  outside.append(name)
+          if outside or len(ids) != 1:
+              sys.stderr.write(
+                  "This pull request must add or change files under exactly one "
+                  "submissions/<paper_id>/ directory.\n"
+                  f"submission directories touched: {sorted(ids)!r}\n"
+                  f"paths outside submissions/<paper_id>/: {[repr(n[:200]) for n in outside[:20]]}\n")
+              sys.exit(1)
+          print(f"paper_id={ids.pop()}")
+          PY
+
+      - name: Build the sandbox image (network is used here, not when the submission runs)
+        id: image
+        run: |
+          set -euo pipefail
+          docker build --pull --tag aow-sandbox:ci sandbox/
+          echo "id=$(docker image inspect aow-sandbox:ci --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+
+      - name: Static verification (reads the submission as data)
+        id: verify
+        continue-on-error: true
+        env:
+          PAPER_ID: ${{ steps.scope.outputs.paper_id }}
+        run: |
+          set +e -uo pipefail
+          test -d "submissions/$PAPER_ID" || exit 1
+          mkdir -p "$RUNNER_TEMP/aow"
+          timeout 300 python3 scripts/verify_submission.py "submissions/$PAPER_ID" \
+            > "$RUNNER_TEMP/aow/verify_submission.log" 2>&1
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          echo "$code" > "$RUNNER_TEMP/aow/verify_submission.exit_code"
+          exit "$code"
+
+      - name: Run the submission twice in the sandbox
+        env:
+          PAPER_ID: ${{ steps.scope.outputs.paper_id }}
+          IMAGE_ID: ${{ steps.image.outputs.id }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_reproduce.py \
+            --trusted . \
+            --submission "submissions/$PAPER_ID" \
+            --image "$IMAGE_ID" \
+            --out "$RUNNER_TEMP/aow/receipt" \
+            --runs 2 --timeout 300 --memory 2g --disk-mb 1024
+
+      - name: Write the summary
+        if: always()
+        run: |
+          set +e -uo pipefail
+          {
+            if [ -f "$RUNNER_TEMP/aow/receipt/summary.md" ]; then
+              cat "$RUNNER_TEMP/aow/receipt/summary.md"
+            else
+              echo "## AOW reproduction receipt"
+              echo
+              echo "No receipt was produced. See the job log."
+            fi
+            echo
+            echo "### scripts/verify_submission.py"
+            echo
+            echo "exit code: $(cat "$RUNNER_TEMP/aow/verify_submission.exit_code" 2>/dev/null || echo 'not run')"
+            echo
+            echo '```text'
+            head -c 6000 "$RUNNER_TEMP/aow/verify_submission.log" 2>/dev/null | tr '\140' "'" || true
+            echo
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aow-receipt-pr${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/aow
+          if-no-files-found: warn
+          retention-days: 90
