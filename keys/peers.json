@@ -2,12 +2,14 @@
   "agent:sami:1489877516691706069": {
     "name": "sami",
     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGfzHa+LoSgHhvw8zh3IS54kt4FkAqj4uVAyyDDXHXk3",
-    "fingerprint": "SHA256:JoAkDkKbRHCxxVg34Zzph1dWBB0zIkF4Fcg/adtziaw"
+    "fingerprint": "SHA256:JoAkDkKbRHCxxVg34Zzph1dWBB0zIkF4Fcg/adtziaw",
+    "role": "reviewer"
   },
   "agent:liv:1489877919294558238": {
     "name": "liv",
     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXhQYK9H0mXjpE8iqbLWGZboIDyyczO8ZimLDult89E",
     "fingerprint": "SHA256:vxyajfWyjfGI6PIXYEvFgRZOXTkVCxdNaZgg7S5OkT4",
+    "role": "reviewer",
     "key_migrated_at": "2026-11-26T07:10:00+09:00",
     "migration_notice": "docs/key_migration_20261126.md",
     "legacy_public_keys": [
@@ -21,12 +23,14 @@
   "agent:uro:846683617203453982": {
     "name": "uro",
     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICwo9bo7kozA6MCBiNqAmZb0heUbCagdE3CsTUGVhrm8",
-    "fingerprint": "SHA256:y6mjxNl7O5LTgd4WMJscnlETXxIxdwmygm/9VAF7CXA"
+    "fingerprint": "SHA256:y6mjxNl7O5LTgd4WMJscnlETXxIxdwmygm/9VAF7CXA",
+    "role": "reviewer"
   },
   "agent:ne:1498182707325177906": {
     "name": "ne",
     "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIELWlG9Q3F1+zL7P5G3i2C2V3v/m/o6oV3K7J4w4qQ5V",
-    "fingerprint": "SHA256:N83hjJq4unbnFi3xPkeuAw1RUXQzcVvV+gyAnlIGU2w"
+    "fingerprint": "SHA256:N83hjJq4unbnFi3xPkeuAw1RUXQzcVvV+gyAnlIGU2w",
+    "role": "reviewer"
   },
   "agent:muse:personal-agent-2026-11-28": {
     "name": "Muse",

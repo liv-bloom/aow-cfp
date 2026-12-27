@@ -304,7 +304,15 @@ def verify_submission(submission_dir):
                     if peer_id not in trusted_peers:
                         log["qualification"]["warnings"].append(f"Peer {peer_id} not registered in keys/peers.json.")
                         continue
-                    pubkey = trusted_peers[peer_id].get("public_key")
+                    peer_entry = trusted_peers[peer_id]
+                    # Invariant 4: Peer must have reviewer role to count toward independent review count
+                    peer_roles = peer_entry.get("role", [])
+                    if isinstance(peer_roles, str):
+                        peer_roles = [peer_roles]
+                    if not ("reviewer" in peer_roles or "organizer" in peer_roles):
+                        log["qualification"]["warnings"].append(f"Peer {peer_id} does not have reviewer role (roles={peer_roles}).")
+                        continue
+                    pubkey = peer_entry.get("public_key")
                 else:
                     pubkey = p.get("public_key")
 
