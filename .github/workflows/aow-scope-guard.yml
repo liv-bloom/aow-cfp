@@ -5,15 +5,14 @@
 # the workflow file and scripts of the pull request's merge commit, so it is only the
 # default branch's verifier when the pull request left those files alone.
 #
-# Safety of `pull_request` here: this workflow does NOT check out or execute
-# anything from the pull request; it only lists changed file names through the
-# GitHub API. Switching from pull_request_target to pull_request avoids GitHub's
-# default restrictions on public repositories while maintaining zero execution
-# of untrusted code.
+# Safety of `pull_request_target` here: this workflow runs from the default branch and
+# cannot be edited by the pull request. It does NOT check out or execute anything from
+# the pull request; it only lists changed file names through the API. Do not add a
+# checkout of the pull request head or any step that runs its content.
 name: AOW scope guard
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
 
 permissions:
